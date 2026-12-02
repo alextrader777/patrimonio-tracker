@@ -256,7 +256,6 @@ export default function App() {
   const [settings, setSettings] = useState(false);
   const [usd, setUsd] = useState(null);
   const [rateOk, setRateOk] = useState("loading");
-  const [loaded, setLoaded] = useState(false);
   const [view, setView] = useState("month");
 
   const yr = app.ay;
@@ -265,38 +264,44 @@ export default function App() {
   const [user, setUser] = useState(null);
   const [syncing, setSyncing] = useState(false);
 
+   const [cloudUid, setCloudUid] = useState(null);
+  const [loadError, setLoadError] = useState(false);
+  const dirty = useRef(false);
+
   // Auth listener
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, async (u) => {
+      setCloudUid(null);
       setUser(u);
       if (u) {
         setSyncing(true);
         try {
           const cloud = await loadData(u.uid);
           if (cloud) setApp(cloud);
-          else {
-            try { const s = localStorage.getItem(KEY); if (s) setApp(JSON.parse(s)); } catch (_) { }
-          }
-        } catch (_) { }
-      setSyncing(false);
-      setLoaded(true);
-    } else {
-      try { const s = localStorage.getItem(KEY); if (s) setApp(JSON.parse(s)); } catch (_) { }
-      setLoaded(true);
-    }
+          setCloudUid(u.uid);
+          setLoadError(false);
+        } catch (e) {
+          console.error(e);
+          setLoadError(true);
+        }
+        setSyncing(false);
+      } else {
+        try { const s = localStorage.getItem(KEY); if (s) setApp(JSON.parse(s)); } catch (_) {}
+      }
     });
     return () => unsub();
   }, []);
 
-  // Save: cloud if logged in, else localStorage
+  // Guardar SOLO cuando tú editas algo
   useEffect(() => {
-    if (!loaded) return;
-    if (user) {
-      saveData(user.uid, app).then(() => console.log("✅ Guardado en Firebase")).catch(e => console.error("❌ Error Firebase:", e));
-    } else {
-      try { localStorage.setItem(KEY, JSON.stringify(app)); } catch (_) { }
+    if (!dirty.current) return;
+    dirty.current = false;
+    if (user && cloudUid === user.uid) {
+      saveData(user.uid, app).catch(e => console.error("Error Firebase:", e));
+    } else if (!user) {
+      try { localStorage.setItem(KEY, JSON.stringify(app)); } catch (_) {}
     }
-  }, [app, loaded, user]);
+  }, [app, user, cloudUid]);
 
   useEffect(() => {
     const fetch_rate = async () => {
@@ -337,15 +342,24 @@ export default function App() {
     const ny = Math.max(...ys) + 1;
     const lp = lastP(app.years[Math.max(...ys)]);
     const nyd = emptyY(ny); nyd.pi = lp;
+    dirty.current = true;
     setApp(p => ({ ...p, ay: ny, years: { ...p.years, [ny]: nyd } }));
   }, [app.years]);
-  const saveMonth = useCallback((m, md) => {
+ const saveMonth = useCallback((m, md) => {
+    dirty.current = true;
     setApp(p => ({ ...p, years: { ...p.years, [yr]: { ...p.years[yr], months: { ...p.years[yr].months, [m]: md } } } }));
   }, [yr]);
   const saveSettings = useCallback(s => {
+    dirty.current = true;
     setApp(p => ({ ...p, years: { ...p.years, [yr]: { ...p.years[yr], ...s } } }));
   }, [yr]);
-
+  const exportJSON = () => {
+    const blob = new Blob([JSON.stringify(app, null, 2)], { type: "application/json" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = `patrimonio-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    a.click();
+  };
   const fl = filled(yd);
   const lp = lastP(yd);
   const gYTD = yd.pi > 0 ? ((lp - yd.pi) / yd.pi) * 100 : 0;
@@ -449,7 +463,7 @@ export default function App() {
             )}
             
             {syncing && <span style={{ color: "var(--text-muted)", fontSize: "0.68rem", animation: "pulseGlow 1.5s infinite" }}>sincronizando...</span>}
-            
+                        <button onClick={exportJSON} className="btn-secondary">Backup JSON</button>
             {/* PDF Exporter */}
             <button onClick={() => {
               const fl2 = filled(yd), lp2 = lastP(yd), g = yd.pi > 0 ? ((lp2 - yd.pi) / yd.pi * 100).toFixed(1) : 0, prj2 = proj(yd);
@@ -471,7 +485,7 @@ export default function App() {
 
           </div>
         </div>
-
+        {loadError && <div className="alert-box" style={{ marginBottom: 16 }}>⚠ No se pudo cargar tu data. No se guardará nada hasta que recargues.</div>}
         {/* ── Year + View selectors ── */}
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 20, flexWrap: "wrap", gap: 12 }}>
           
