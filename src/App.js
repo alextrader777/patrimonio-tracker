@@ -353,6 +353,24 @@ export default function App() {
     dirty.current = true;
     setApp(p => ({ ...p, years: { ...p.years, [yr]: { ...p.years[yr], ...s } } }));
   }, [yr]);
+    const importJSON = (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        const data = JSON.parse(reader.result);
+        if (!data.years || !data.ay) throw new Error("Archivo inválido");
+        dirty.current = true;
+        setApp(data);
+      } catch (err) {
+        alert("No se pudo importar: " + err.message);
+      }
+    };
+    reader.readAsText(file);
+    e.target.value = "";
+  };
+  
   const exportJSON = () => {
     const blob = new Blob([JSON.stringify(app, null, 2)], { type: "application/json" });
     const a = document.createElement("a");
@@ -464,6 +482,10 @@ export default function App() {
             
             {syncing && <span style={{ color: "var(--text-muted)", fontSize: "0.68rem", animation: "pulseGlow 1.5s infinite" }}>sincronizando...</span>}
                         <button onClick={exportJSON} className="btn-secondary">Backup JSON</button>
+            <label className="btn-secondary" style={{ cursor: "pointer" }}>
+              Importar JSON
+              <input type="file" accept=".json" onChange={importJSON} style={{ display: "none" }} />
+            </label>
             {/* PDF Exporter */}
             <button onClick={() => {
               const fl2 = filled(yd), lp2 = lastP(yd), g = yd.pi > 0 ? ((lp2 - yd.pi) / yd.pi * 100).toFixed(1) : 0, prj2 = proj(yd);
